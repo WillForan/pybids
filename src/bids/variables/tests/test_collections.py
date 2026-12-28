@@ -419,3 +419,28 @@ def test_collect_run(layout_syn):
     # collection converted to dataframe
     run_df = runc.to_df()
     assert run_df.shape[0] == 1600*3  # 2x nback + rest
+
+
+def test_collect_session_tracksys(bids_examples):
+    "Recordings that differ only by tracking system keep their own rows."
+    layout = BIDSLayout(bids_examples / "motion_spotrotation")
+    ses = layout.get_collections("session", subject="01", session="body", merge=True)
+    ses_df = ses.to_df()
+    # sub-01_ses-body_scans.tsv lists one eeg and two motion recordings
+    assert ses_df.shape[0] == 3
+    assert set(ses_df.tracksys.dropna()) == {"HTCVive", "PhaseSpace"}
+
+
+def test_collect_run_sessions(layout_syn):
+    "Events and physio from the same run share rows when sessions are merged."
+    run_df = layout_syn.get_collections("run", subject="01", merge=True).to_df()
+    # 1600 samples per run: 2x nback + rest in each session
+    assert run_df.groupby(["session", "task"]).size().to_dict() == {
+        ("01", "nback"): 1600*2,
+        ("01", "rest"): 1600,
+        ("02", "nback"): 1600*2,
+        ("02", "rest"): 1600,
+    }
+    # rest has no events, but every nback sample has both
+    nback_df = run_df[run_df.task == "nback"]
+    assert nback_df[["respiratory", "weight"]].notna().all(axis=None)
